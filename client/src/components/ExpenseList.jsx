@@ -132,6 +132,9 @@ export default function ExpenseList({ projectId, expenses, canManage, currentUse
                           🔁 {t("ledger.reimbursementBadge")}
                         </span>
                       )}
+                      {e.isMirror && (
+                        <span className="badge border-slate-600 text-slate-400">🔗 {t("ledger.mirrorBadge")}</span>
+                      )}
                       {e.isTreasury && (
                         <span className="badge border-neon-gold/60 text-neon-gold">
                           🏦 {t("ledger.treasuryBadge")}
@@ -192,6 +195,9 @@ export default function ExpenseList({ projectId, expenses, canManage, currentUse
                   <span className="badge border-neon-gold/60 text-neon-gold">
                     🔁 {t("ledger.reimbursementBadge")}
                   </span>
+                )}
+                {e.isMirror && (
+                  <span className="badge border-slate-600 text-slate-400">🔗 {t("ledger.mirrorBadge")}</span>
                 )}
                 <CategoryTag e={e} />
                 <EntityTag e={e} />

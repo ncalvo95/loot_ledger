@@ -24,7 +24,7 @@ export default function ExpenseForm({
   onCreated,
   onCancel,
 }) {
-  const { t, tError } = useLanguage();
+  const { t, tError, showHelp } = useLanguage();
   const showError = useToast();
   const { user } = useAuth();
   const [categoryId, setCategoryId] = useState(editingExpense?.categoryId || "");
@@ -40,6 +40,7 @@ export default function ExpenseForm({
     editingExpense ? editingExpense.participants.map((p) => p.userId) : members.map((m) => m.id)
   );
   const [paidByTreasury, setPaidByTreasury] = useState(!!editingExpense?.isTreasury);
+  const [mirrorEnabled, setMirrorEnabled] = useState(editingExpense?.mirrorEnabled ?? true);
   const [busy, setBusy] = useState(false);
   const hideSplit = individual || paidByTreasury;
 
@@ -73,6 +74,7 @@ export default function ExpenseForm({
         date,
         participantIds,
         paidByTreasury: !individual && paidByTreasury,
+        mirrorEnabled,
       };
       if (newCategory.trim()) {
         payload.categoryName = newCategory.trim();
@@ -219,6 +221,20 @@ export default function ExpenseForm({
           />
           {t("ledger.paidByTreasury")}
         </label>
+      )}
+
+      {!hideSplit && (
+        <div>
+          <label className="flex items-center gap-2 text-sm text-slate-300 select-none cursor-pointer">
+            <input
+              type="checkbox"
+              checked={mirrorEnabled}
+              onChange={(e) => setMirrorEnabled(e.target.checked)}
+            />
+            {t("ledger.mirrorToggle")}
+          </label>
+          {showHelp && <p className="text-xs text-slate-500 mt-1">{t("ledger.mirrorHelp")}</p>}
+        </div>
       )}
 
       {!hideSplit && (

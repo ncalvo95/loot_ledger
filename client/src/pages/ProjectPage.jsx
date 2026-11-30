@@ -7,6 +7,7 @@ import ExpenseForm from "../components/ExpenseForm.jsx";
 import ExpenseList from "../components/ExpenseList.jsx";
 import CategoriesPanel from "../components/CategoriesPanel.jsx";
 import EntitiesPanel from "../components/EntitiesPanel.jsx";
+import PersonalLinkModal from "../components/PersonalLinkModal.jsx";
 import BalanceView from "../components/BalanceView.jsx";
 import TreasuryPanel from "../components/TreasuryPanel.jsx";
 import RespawnPanel from "../components/RespawnPanel.jsx";
@@ -36,6 +37,7 @@ export default function ProjectPage() {
   const [showDelete, setShowDelete] = useState(false);
   const [showCategories, setShowCategories] = useState(false);
   const [showEntities, setShowEntities] = useState(false);
+  const [showPersonalLink, setShowPersonalLink] = useState(false);
 
   const isIndividual = detail?.project.type === "individual";
   const TABS = [
@@ -225,6 +227,11 @@ export default function ProjectPage() {
               <button className="btn-secondary" onClick={() => setShowEntities(true)}>
                 {t("ledger.manageEntities")}
               </button>
+              {!isIndividual && (
+                <button className="btn-secondary" onClick={() => setShowPersonalLink(true)}>
+                  {t("ledger.personalLinkCta")}
+                </button>
+              )}
               {!showForm && (
                 <button
                   className="btn-primary"
@@ -302,6 +309,10 @@ export default function ProjectPage() {
                 />
               </div>
             </div>
+          )}
+
+          {showPersonalLink && (
+            <PersonalLinkModal projectId={id} onClose={() => setShowPersonalLink(false)} />
           )}
 
           <ExpenseList

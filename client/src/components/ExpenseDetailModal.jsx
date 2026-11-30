@@ -40,6 +40,9 @@ export default function ExpenseDetailModal({ expense, projectId, canEdit, onClos
           {expense.isReimbursement && (
             <span className="badge border-neon-gold/60 text-neon-gold">🔁 {t("ledger.reimbursementBadge")}</span>
           )}
+          {expense.isMirror && (
+            <span className="badge border-slate-600 text-slate-400">🔗 {t("ledger.mirrorBadge")}</span>
+          )}
           {expense.categoryName && (
             <span className="badge border-neon-purple/50 text-neon-purple">{expense.categoryName}</span>
           )}
@@ -74,7 +77,7 @@ export default function ExpenseDetailModal({ expense, projectId, canEdit, onClos
           {CURRENCY_SYMBOL[expense.currency] || expense.currency} {expense.amount.toFixed(2)}
         </p>
 
-        {canEdit && (
+        {canEdit && !expense.isMirror && (
           <div className="flex gap-3 pt-2">
             <button
               className="btn-secondary"
@@ -90,6 +93,7 @@ export default function ExpenseDetailModal({ expense, projectId, canEdit, onClos
             </button>
           </div>
         )}
+        {expense.isMirror && <p className="text-xs text-slate-500 pt-1">{t("ledger.mirrorNote")}</p>}
       </div>
     </div>,
     document.body

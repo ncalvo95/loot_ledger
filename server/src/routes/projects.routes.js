@@ -9,6 +9,7 @@ const {
   loadProject,
   requireProjectAccess,
 } = require("../services/projectAccess");
+const { backfillMirrorsForNewLink } = require("../services/expenses");
 
 const router = express.Router();
 router.use(requireAuth);
@@ -78,6 +79,66 @@ router.post("/", (req, res) => {
   const projectId = insertProject();
   const project = db.prepare("SELECT * FROM projects WHERE id = ?").get(projectId);
   res.status(201).json({ project });
+});
+
+// Vínculo personal "mi parte de este proyecto grupal se refleja en mi
+// proyecto individual tal" -- uno por (usuario, proyecto grupal). Ver
+// reconcileMirrors() en expenses.routes.js para cómo se usa al cargar gastos.
+router.get("/:id/personal-link", loadProject, requireProjectAccess, (req, res) => {
+  const link = db
+    .prepare(
+      `SELECT pl.*, p.name AS individual_project_name, p.emoji AS individual_project_emoji
+       FROM personal_links pl
+       JOIN projects p ON p.id = pl.individual_project_id
+       WHERE pl.user_id = ? AND pl.group_project_id = ?`
+    )
+    .get(req.user.id, req.project.id);
+  if (!link) return res.json({ link: null });
+  res.json({
+    link: {
+      individualProjectId: link.individual_project_id,
+      individualProjectName: link.individual_project_name,
+      individualProjectEmoji: link.individual_project_emoji,
+    },
+  });
+});
+
+router.post("/:id/personal-link", loadProject, requireProjectAccess, (req, res) => {
+  if (req.project.type === "individual") {
+    return res.status(400).json({ error: "Este proyecto ya es individual." });
+  }
+  const { individualProjectId } = req.body || {};
+  const target = db.prepare("SELECT * FROM projects WHERE id = ?").get(individualProjectId);
+  if (!target || target.type !== "individual" || target.owner_id !== req.user.id) {
+    return res.status(400).json({ error: "Elegí uno de tus proyectos individuales." });
+  }
+
+  db.prepare(
+    `INSERT INTO personal_links (user_id, group_project_id, individual_project_id) VALUES (?, ?, ?)
+     ON CONFLICT(user_id, group_project_id) DO UPDATE SET individual_project_id = excluded.individual_project_id`
+  ).run(req.user.id, req.project.id, target.id);
+  backfillMirrorsForNewLink(req.project.id, req.user.id);
+  res.json({ ok: true });
+});
+
+// Desvincular borra también los espejos que ya se habían generado desde
+// este proyecto grupal hacia el individual -- si no, quedarían gastos
+// huérfanos que ya no se van a seguir actualizando solos.
+router.delete("/:id/personal-link", loadProject, requireProjectAccess, (req, res) => {
+  const link = db
+    .prepare("SELECT * FROM personal_links WHERE user_id = ? AND group_project_id = ?")
+    .get(req.user.id, req.project.id);
+  if (!link) return res.json({ ok: true });
+
+  const tx = db.transaction(() => {
+    db.prepare(
+      `DELETE FROM expenses WHERE project_id = ? AND mirror_source_expense_id IN
+       (SELECT id FROM expenses WHERE project_id = ?)`
+    ).run(link.individual_project_id, req.project.id);
+    db.prepare("DELETE FROM personal_links WHERE id = ?").run(link.id);
+  });
+  tx();
+  res.json({ ok: true });
 });
 
 router.get("/:id", loadProject, requireProjectAccess, (req, res) => {

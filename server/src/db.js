@@ -332,7 +332,24 @@ CREATE TABLE IF NOT EXISTS expenses (
   paid_by_treasury INTEGER NOT NULL DEFAULT 0,
   installment_current INTEGER,
   installment_total INTEGER,
+  mirror_enabled INTEGER NOT NULL DEFAULT 1,
+  mirror_source_expense_id INTEGER REFERENCES expenses(id) ON DELETE CASCADE,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Vínculo "mi parte de este proyecto grupal se refleja en mi proyecto
+-- individual tal": uno por (usuario, proyecto grupal), pero el mismo
+-- proyecto individual puede recibir espejos de varios proyectos grupales
+-- distintos. Los gastos espejo en si son filas normales de "expenses" en
+-- el proyecto individual, apuntadas por mirror_source_expense_id -- se
+-- borran solas (ON DELETE CASCADE) si se borra el gasto original.
+CREATE TABLE IF NOT EXISTS personal_links (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  group_project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  individual_project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE(user_id, group_project_id)
 );
 
 -- Reglas de gastos recurrentes ("Respawn"): se generan solas como un gasto
@@ -442,6 +459,8 @@ CREATE INDEX IF NOT EXISTS idx_project_members_user ON project_members(user_id);
 CREATE INDEX IF NOT EXISTS idx_password_reset_requests_user ON password_reset_requests(user_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 CREATE INDEX IF NOT EXISTS idx_feedback_status ON feedback(status);
+CREATE INDEX IF NOT EXISTS idx_expenses_mirror_source ON expenses(mirror_source_expense_id);
+CREATE INDEX IF NOT EXISTS idx_personal_links_group ON personal_links(group_project_id);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_invite_code ON users(invite_code);
 `);
 
@@ -528,6 +547,20 @@ function migrateInstallments() {
 }
 
 migrateInstallments();
+
+// Gastos "espejo": mirror_enabled es el check del formulario (default
+// prendido), mirror_source_expense_id marca un gasto como espejo de otro
+// (y vive en el proyecto individual del participante). Ambas nacen juntas,
+// así que se migran en la misma función.
+function migrateMirrorColumns() {
+  if (!tableExists("expenses")) return;
+  const row = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='expenses'").get();
+  if (row.sql.includes("mirror_enabled")) return;
+  db.exec("ALTER TABLE expenses ADD COLUMN mirror_enabled INTEGER NOT NULL DEFAULT 1");
+  db.exec("ALTER TABLE expenses ADD COLUMN mirror_source_expense_id INTEGER REFERENCES expenses(id) ON DELETE CASCADE");
+}
+
+migrateMirrorColumns();
 
 function seedAdmin() {
   const existing = db.prepare("SELECT id FROM users WHERE username = ?").get("administrator");

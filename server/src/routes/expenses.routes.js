@@ -8,7 +8,7 @@ const {
   canManageProject,
   getActiveMembers,
 } = require("../services/projectAccess");
-const { listExpenses } = require("../services/expenses");
+const { listExpenses, reconcileMirrors, resolveCategoryByName, resolveEntityByName } = require("../services/expenses");
 
 const router = express.Router({ mergeParams: true });
 router.use(requireAuth, loadProject, requireProjectAccess);
@@ -37,7 +37,7 @@ function canEditExpense(req, expense) {
 function validateExpenseInput(req, body) {
   const {
     title, currency, amount, paidBy, date, categoryId, categoryName, entityId, entityName,
-    participantIds, paidByTreasury,
+    participantIds, paidByTreasury, mirrorEnabled,
   } = body || {};
   const isTreasury = !!paidByTreasury && req.project.type !== "individual";
 
@@ -74,14 +74,7 @@ function validateExpenseInput(req, body) {
     category = db.prepare("SELECT * FROM categories WHERE id = ? AND project_id = ?").get(categoryId, req.project.id);
     if (!category) return { error: "Categoría inválida." };
   } else if (categoryName && categoryName.trim()) {
-    const trimmedCat = categoryName.trim();
-    category = db.prepare("SELECT * FROM categories WHERE project_id = ? AND name = ?").get(req.project.id, trimmedCat);
-    if (!category) {
-      const info = db
-        .prepare("INSERT INTO categories (project_id, name) VALUES (?, ?)")
-        .run(req.project.id, trimmedCat);
-      category = db.prepare("SELECT * FROM categories WHERE id = ?").get(info.lastInsertRowid);
-    }
+    category = resolveCategoryByName(req.project.id, categoryName);
   }
 
   let entity = null;
@@ -89,14 +82,7 @@ function validateExpenseInput(req, body) {
     entity = db.prepare("SELECT * FROM entities WHERE id = ? AND project_id = ?").get(entityId, req.project.id);
     if (!entity) return { error: "Entidad inválida." };
   } else if (entityName && entityName.trim()) {
-    const trimmedEnt = entityName.trim();
-    entity = db.prepare("SELECT * FROM entities WHERE project_id = ? AND name = ?").get(req.project.id, trimmedEnt);
-    if (!entity) {
-      const info = db
-        .prepare("INSERT INTO entities (project_id, name) VALUES (?, ?)")
-        .run(req.project.id, trimmedEnt);
-      entity = db.prepare("SELECT * FROM entities WHERE id = ?").get(info.lastInsertRowid);
-    }
+    entity = resolveEntityByName(req.project.id, entityName);
   }
 
   return {
@@ -109,6 +95,7 @@ function validateExpenseInput(req, body) {
     entity,
     participants,
     isTreasury,
+    mirrorEnabled: mirrorEnabled !== false,
   };
 }
 
@@ -121,22 +108,34 @@ router.get("/", (req, res) => {
 router.post("/", (req, res) => {
   const result = validateExpenseInput(req, req.body);
   if (result.error) return res.status(400).json({ error: result.error });
-  const { trimmedTitle, currency, amountCents, paidBy, date, category, entity, participants, isTreasury } = result;
+  const { trimmedTitle, currency, amountCents, paidBy, date, category, entity, participants, isTreasury, mirrorEnabled } = result;
 
   const splits = splitCents(amountCents, participants);
 
   const createExpense = db.transaction(() => {
     const info = db
       .prepare(
-        `INSERT INTO expenses (project_id, category_id, entity_id, title, currency, amount_cents, paid_by, expense_date, created_by, paid_by_treasury)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO expenses (project_id, category_id, entity_id, title, currency, amount_cents, paid_by, expense_date, created_by, paid_by_treasury, mirror_enabled)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
-      .run(req.project.id, category ? category.id : null, entity ? entity.id : null, trimmedTitle, currency, amountCents, paidBy, date, req.user.id, isTreasury ? 1 : 0);
+      .run(req.project.id, category ? category.id : null, entity ? entity.id : null, trimmedTitle, currency, amountCents, paidBy, date, req.user.id, isTreasury ? 1 : 0, mirrorEnabled ? 1 : 0);
     const expenseId = info.lastInsertRowid;
     const insertSplit = db.prepare(
       "INSERT INTO expense_splits (expense_id, user_id, share_cents) VALUES (?, ?, ?)"
     );
     for (const s of splits) insertSplit.run(expenseId, s.userId, s.shareCents);
+    reconcileMirrors({
+      projectType: req.project.type,
+      projectId: req.project.id,
+      expenseId,
+      splits,
+      title: trimmedTitle,
+      currency,
+      date,
+      categoryName: category ? category.name : null,
+      entityName: entity ? entity.name : null,
+      mirrorEnabled,
+    });
     return expenseId;
   });
 
@@ -149,24 +148,39 @@ router.put("/:expenseId", (req, res) => {
     .prepare("SELECT * FROM expenses WHERE id = ? AND project_id = ?")
     .get(req.params.expenseId, req.project.id);
   if (!expense) return res.status(404).json({ error: "Gasto no encontrado." });
+  if (expense.mirror_source_expense_id) {
+    return res.status(400).json({ error: "Este gasto es un espejo automático -- editalo desde el proyecto grupal de origen." });
+  }
   if (!canEditExpense(req, expense)) return res.status(403).json({ error: "No podés editar este gasto." });
 
   const result = validateExpenseInput(req, req.body);
   if (result.error) return res.status(400).json({ error: result.error });
-  const { trimmedTitle, currency, amountCents, paidBy, date, category, entity, participants, isTreasury } = result;
+  const { trimmedTitle, currency, amountCents, paidBy, date, category, entity, participants, isTreasury, mirrorEnabled } = result;
 
   const splits = splitCents(amountCents, participants);
 
   const updateExpense = db.transaction(() => {
     db.prepare(
-      `UPDATE expenses SET category_id = ?, entity_id = ?, title = ?, currency = ?, amount_cents = ?, paid_by = ?, expense_date = ?, paid_by_treasury = ?
+      `UPDATE expenses SET category_id = ?, entity_id = ?, title = ?, currency = ?, amount_cents = ?, paid_by = ?, expense_date = ?, paid_by_treasury = ?, mirror_enabled = ?
        WHERE id = ?`
-    ).run(category ? category.id : null, entity ? entity.id : null, trimmedTitle, currency, amountCents, paidBy, date, isTreasury ? 1 : 0, expense.id);
+    ).run(category ? category.id : null, entity ? entity.id : null, trimmedTitle, currency, amountCents, paidBy, date, isTreasury ? 1 : 0, mirrorEnabled ? 1 : 0, expense.id);
     db.prepare("DELETE FROM expense_splits WHERE expense_id = ?").run(expense.id);
     const insertSplit = db.prepare(
       "INSERT INTO expense_splits (expense_id, user_id, share_cents) VALUES (?, ?, ?)"
     );
     for (const s of splits) insertSplit.run(expense.id, s.userId, s.shareCents);
+    reconcileMirrors({
+      projectType: req.project.type,
+      projectId: req.project.id,
+      expenseId: expense.id,
+      splits,
+      title: trimmedTitle,
+      currency,
+      date,
+      categoryName: category ? category.name : null,
+      entityName: entity ? entity.name : null,
+      mirrorEnabled,
+    });
   });
 
   updateExpense();
@@ -178,6 +192,9 @@ router.delete("/:expenseId", (req, res) => {
     .prepare("SELECT * FROM expenses WHERE id = ? AND project_id = ?")
     .get(req.params.expenseId, req.project.id);
   if (!expense) return res.status(404).json({ error: "Gasto no encontrado." });
+  if (expense.mirror_source_expense_id) {
+    return res.status(400).json({ error: "Este gasto es un espejo automático -- borralo desde el proyecto grupal de origen." });
+  }
   if (!canEditExpense(req, expense)) return res.status(403).json({ error: "No podés eliminar este gasto." });
 
   db.prepare("DELETE FROM expenses WHERE id = ?").run(expense.id);
