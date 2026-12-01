@@ -17,6 +17,18 @@ import CloneProjectModal from "../components/CloneProjectModal.jsx";
 import PurgeConfirmModal from "../components/PurgeConfirmModal.jsx";
 import { Loading } from "../components/ProtectedRoute.jsx";
 
+// Por defecto el Ledger muestra solo el mes en curso -- traer todo el
+// historico siempre penaliza mas y mas a medida que un proyecto acumula
+// gastos (el peso de la respuesta y el renderizado de la tabla, aunque los
+// calculos de Loot/Quests igual necesitan sumar todo el historico de por
+// si). "Ver historico completo" limpia el filtro para traer todo.
+function currentMonthStr() {
+  return String(new Date().getMonth() + 1);
+}
+function currentYearStr() {
+  return String(new Date().getFullYear());
+}
+
 export default function ProjectPage() {
   const { id } = useParams();
   const { user } = useAuth();
@@ -29,8 +41,8 @@ export default function ProjectPage() {
   const [tab, setTab] = useState("ledger");
   const [showForm, setShowForm] = useState(false);
   const [editingExpense, setEditingExpense] = useState(null);
-  const [filterMonth, setFilterMonth] = useState("");
-  const [filterYear, setFilterYear] = useState("");
+  const [filterMonth, setFilterMonth] = useState(currentMonthStr);
+  const [filterYear, setFilterYear] = useState(currentYearStr);
   const [onlyInstallments, setOnlyInstallments] = useState(false);
   const [onlyMirrors, setOnlyMirrors] = useState(false);
   const [error, setError] = useState("");
@@ -230,7 +242,9 @@ export default function ProjectPage() {
                     setFilterYear("");
                   }}
                 >
-                  {t("ledger.clearFilter")}
+                  {filterMonth === currentMonthStr() && filterYear === currentYearStr()
+                    ? t("ledger.viewFullHistory")
+                    : t("ledger.clearFilter")}
                 </button>
               )}
               <label className="flex items-center gap-1.5 text-xs text-slate-400 select-none cursor-pointer">
