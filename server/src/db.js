@@ -459,7 +459,6 @@ CREATE INDEX IF NOT EXISTS idx_project_members_user ON project_members(user_id);
 CREATE INDEX IF NOT EXISTS idx_password_reset_requests_user ON password_reset_requests(user_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 CREATE INDEX IF NOT EXISTS idx_feedback_status ON feedback(status);
-CREATE INDEX IF NOT EXISTS idx_expenses_mirror_source ON expenses(mirror_source_expense_id);
 CREATE INDEX IF NOT EXISTS idx_personal_links_group ON personal_links(group_project_id);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_invite_code ON users(invite_code);
 `);
@@ -560,7 +559,18 @@ function migrateMirrorColumns() {
   db.exec("ALTER TABLE expenses ADD COLUMN mirror_source_expense_id INTEGER REFERENCES expenses(id) ON DELETE CASCADE");
 }
 
+// El índice depende de que la columna ya exista (lo garantiza
+// migrateMirrorColumns arriba): si viviera en el bloque CREATE TABLE/INDEX
+// de más arriba, reventaría en cualquier base pre-existente que todavía no
+// tiene la columna, porque CREATE INDEX IF NOT EXISTS solo evita recrear el
+// índice, no evita el error de columna inexistente.
+function migrateMirrorSourceIndex() {
+  if (!tableExists("expenses")) return;
+  db.exec("CREATE INDEX IF NOT EXISTS idx_expenses_mirror_source ON expenses(mirror_source_expense_id)");
+}
+
 migrateMirrorColumns();
+migrateMirrorSourceIndex();
 
 function seedAdmin() {
   const existing = db.prepare("SELECT id FROM users WHERE username = ?").get("administrator");
