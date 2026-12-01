@@ -1,4 +1,5 @@
 const db = require("../db");
+const { detachMirrorsForProject } = require("./expenses");
 
 // Un usuario solo se puede borrar de verdad (fila entera, no soft-delete)
 // si no queda ningún rastro financiero suyo en ningún proyecto: ni pagó,
@@ -64,6 +65,7 @@ function purgeProject(projectId) {
       .all(projectId)
       .map((r) => r.user_id);
 
+    detachMirrorsForProject(projectId);
     db.prepare("DELETE FROM projects WHERE id = ?").run(projectId);
 
     for (const userId of memberIds) {

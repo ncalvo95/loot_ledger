@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Link, useParams, useNavigate } from "react-router-dom";
+import { Link, useParams, useNavigate, useLocation } from "react-router-dom";
 import { api } from "../api.js";
 import { useAuth } from "../context/AuthContext.jsx";
 import { useLanguage } from "../i18n/LanguageContext.jsx";
@@ -21,6 +21,7 @@ export default function ProjectPage() {
   const { id } = useParams();
   const { user } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const { t, tError } = useLanguage();
   const [detail, setDetail] = useState(null);
   const [expenses, setExpenses] = useState([]);
@@ -31,6 +32,7 @@ export default function ProjectPage() {
   const [filterMonth, setFilterMonth] = useState("");
   const [filterYear, setFilterYear] = useState("");
   const [onlyInstallments, setOnlyInstallments] = useState(false);
+  const [onlyMirrors, setOnlyMirrors] = useState(false);
   const [error, setError] = useState("");
   const [showClone, setShowClone] = useState(false);
   const [showExport, setShowExport] = useState(false);
@@ -81,6 +83,26 @@ export default function ProjectPage() {
     loadExpenses().catch((err) => setError(tError(err)));
     loadBalances().catch((err) => setError(tError(err)));
   }, [detail, filterMonth, filterYear]);
+
+  // Si llegamos acá redirigidos desde el detalle de un gasto espejo (botón
+  // "Editar en el proyecto grupal"), abrimos directo el formulario de
+  // edición con ese gasto -- primero limpiamos los filtros de mes/año por
+  // si el gasto original quedó fuera de rango, y recién ahí lo buscamos.
+  useEffect(() => {
+    if (!location.state?.editExpenseId) return;
+    setFilterMonth("");
+    setFilterYear("");
+  }, [location.state]);
+
+  useEffect(() => {
+    const targetId = location.state?.editExpenseId;
+    if (!targetId) return;
+    const target = expenses.find((e) => e.id === targetId);
+    if (!target) return;
+    setEditingExpense(target);
+    setShowForm(true);
+    navigate(location.pathname, { replace: true, state: {} });
+  }, [expenses, location.state]);
 
   if (error) {
     return (
@@ -219,6 +241,16 @@ export default function ProjectPage() {
                 />
                 🧾 {t("respawn.installmentBadge")}
               </label>
+              {isIndividual && (
+                <label className="flex items-center gap-1.5 text-xs text-slate-400 select-none cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={onlyMirrors}
+                    onChange={(e) => setOnlyMirrors(e.target.checked)}
+                  />
+                  🔗 {t("ledger.onlyMirrors")}
+                </label>
+              )}
             </div>
             <div className="flex items-center gap-2">
               <button className="btn-secondary" onClick={() => setShowCategories(true)}>
@@ -317,7 +349,9 @@ export default function ProjectPage() {
 
           <ExpenseList
             projectId={id}
-            expenses={onlyInstallments ? expenses.filter((e) => e.installmentTotal) : expenses}
+            expenses={(onlyInstallments ? expenses.filter((e) => e.installmentTotal) : expenses).filter(
+              (e) => !onlyMirrors || e.isMirror
+            )}
             canManage={detail.canManage}
             currentUserId={user.id}
             onChanged={refreshAll}

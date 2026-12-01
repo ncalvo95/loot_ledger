@@ -1,5 +1,6 @@
 import React from "react";
 import { createPortal } from "react-dom";
+import { useNavigate } from "react-router-dom";
 import { api } from "../api.js";
 import { useLanguage } from "../i18n/LanguageContext.jsx";
 import { useConfirm } from "../context/ConfirmContext.jsx";
@@ -11,6 +12,7 @@ export default function ExpenseDetailModal({ expense, projectId, canEdit, onClos
   const { t, tError } = useLanguage();
   const confirmAction = useConfirm();
   const showError = useToast();
+  const navigate = useNavigate();
 
   const remove = async () => {
     if (!(await confirmAction(t("ledger.confirmDelete")))) return;
@@ -21,6 +23,13 @@ export default function ExpenseDetailModal({ expense, projectId, canEdit, onClos
     } catch (err) {
       showError(tError(err));
     }
+  };
+
+  const goToSource = () => {
+    onClose();
+    navigate(`/projects/${expense.mirrorSourceProjectId}`, {
+      state: { editExpenseId: expense.mirrorSourceExpenseId },
+    });
   };
 
   return createPortal(
@@ -93,7 +102,15 @@ export default function ExpenseDetailModal({ expense, projectId, canEdit, onClos
             </button>
           </div>
         )}
-        {expense.isMirror && <p className="text-xs text-slate-500 pt-1">{t("ledger.mirrorNote")}</p>}
+        {expense.isMirror && (
+          <div className="space-y-2 pt-2">
+            <button className="btn-secondary" onClick={goToSource}>
+              {t("ledger.mirrorEditCta")}
+              {expense.mirrorSourceProjectName ? ` (${expense.mirrorSourceProjectEmoji || ""} ${expense.mirrorSourceProjectName})` : ""}
+            </button>
+            <p className="text-xs text-slate-500">{t("ledger.mirrorNote")}</p>
+          </div>
+        )}
       </div>
     </div>,
     document.body

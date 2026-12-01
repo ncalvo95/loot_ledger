@@ -9,7 +9,7 @@ const {
   loadProject,
   requireProjectAccess,
 } = require("../services/projectAccess");
-const { backfillMirrorsForNewLink } = require("../services/expenses");
+const { backfillMirrorsForNewLink, detachMirrorsForProject } = require("../services/expenses");
 
 const router = express.Router();
 router.use(requireAuth);
@@ -182,7 +182,11 @@ router.delete("/:id", loadProject, requireProjectAccess, (req, res) => {
   if (!canManageProject(req.project, req)) {
     return res.status(403).json({ error: "Solo el administrador del proyecto puede eliminarlo." });
   }
-  db.prepare("DELETE FROM projects WHERE id = ?").run(req.project.id);
+  const tx = db.transaction(() => {
+    detachMirrorsForProject(req.project.id);
+    db.prepare("DELETE FROM projects WHERE id = ?").run(req.project.id);
+  });
+  tx();
   res.json({ ok: true });
 });
 

@@ -1,11 +1,14 @@
 const db = require("../db");
 
 function listExpenses(projectId, { month, year } = {}) {
-  let sql = `SELECT e.*, u.username AS paid_by_username, c.name AS category_name, ent.name AS entity_name
+  let sql = `SELECT e.*, u.username AS paid_by_username, c.name AS category_name, ent.name AS entity_name,
+                    src.project_id AS mirror_source_project_id, srcp.name AS mirror_source_project_name, srcp.emoji AS mirror_source_project_emoji
              FROM expenses e
              JOIN users u ON u.id = e.paid_by
              LEFT JOIN categories c ON c.id = e.category_id
              LEFT JOIN entities ent ON ent.id = e.entity_id
+             LEFT JOIN expenses src ON src.id = e.mirror_source_expense_id
+             LEFT JOIN projects srcp ON srcp.id = src.project_id
              WHERE e.project_id = ?`;
   const params = [projectId];
   if (year) {
@@ -58,6 +61,10 @@ function listExpenses(projectId, { month, year } = {}) {
     isTreasury: !!row.paid_by_treasury,
     isMirror: !!row.mirror_source_expense_id,
     mirrorEnabled: !!row.mirror_enabled,
+    mirrorSourceExpenseId: row.mirror_source_expense_id,
+    mirrorSourceProjectId: row.mirror_source_project_id,
+    mirrorSourceProjectName: row.mirror_source_project_name,
+    mirrorSourceProjectEmoji: row.mirror_source_project_emoji,
     installmentCurrent: row.installment_current,
     installmentTotal: row.installment_total,
     participants: splitsByExpense[row.id] || [],
@@ -213,6 +220,21 @@ function backfillMirrorsForNewLink(groupProjectId, userId) {
   }
 }
 
+// Al borrar un proyecto grupal, sus gastos (y con ellos los espejos que
+// apuntan a esos gastos via mirror_source_expense_id ON DELETE CASCADE)
+// desaparecerían solos por la cascada de FKs -- pero los espejos viven en
+// el proyecto INDIVIDUAL de cada participante, no en el que se está
+// borrando, así que no corresponde que se pierdan con él. Esta función
+// "desengancha" cada espejo (mirror_source_expense_id -> NULL) antes de
+// borrar el proyecto grupal: el espejo queda como un gasto normal más en
+// su proyecto individual, con el historial que ya tenía.
+function detachMirrorsForProject(groupProjectId) {
+  db.prepare(
+    `UPDATE expenses SET mirror_source_expense_id = NULL
+     WHERE mirror_source_expense_id IN (SELECT id FROM expenses WHERE project_id = ?)`
+  ).run(groupProjectId);
+}
+
 module.exports = {
   listExpenses,
   createReimbursementExpense,
@@ -220,4 +242,5 @@ module.exports = {
   resolveEntityByName,
   reconcileMirrors,
   backfillMirrorsForNewLink,
+  detachMirrorsForProject,
 };
