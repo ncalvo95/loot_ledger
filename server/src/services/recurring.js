@@ -1,4 +1,5 @@
 const db = require("../db");
+const { reconcileMirrors } = require("./expenses");
 
 function splitCents(totalCents, participantIds) {
   const sorted = [...participantIds].sort((a, b) => a - b);
@@ -30,6 +31,7 @@ function mapRule(row) {
     lastRunMonth: row.last_run_month,
     installmentCurrent: row.installment_current,
     installmentTotal: row.installment_total,
+    mirrorEnabled: !!row.mirror_enabled,
   };
 }
 
@@ -58,13 +60,14 @@ function listRecurringRules(projectId) {
 function createRecurringRule({
   projectId, kind, title, categoryId, entityId, treasuryCategoryId, currency, amountCents,
   paidBy, isTreasury, participantIds, dayOfMonth, createdBy, installmentCurrent, installmentTotal,
+  mirrorEnabled,
 }) {
   const isContribution = kind === "contribution";
   const info = db
     .prepare(
       `INSERT INTO recurring_expenses
-        (project_id, kind, title, category_id, entity_id, treasury_category_id, currency, amount_cents, paid_by, paid_by_treasury, participant_ids, day_of_month, created_by, installment_current, installment_total)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        (project_id, kind, title, category_id, entity_id, treasury_category_id, currency, amount_cents, paid_by, paid_by_treasury, participant_ids, day_of_month, created_by, installment_current, installment_total, mirror_enabled)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .run(
       projectId,
@@ -81,7 +84,8 @@ function createRecurringRule({
       dayOfMonth,
       createdBy,
       isContribution ? null : installmentCurrent || null,
-      isContribution ? null : installmentTotal || null
+      isContribution ? null : installmentTotal || null,
+      isContribution || isTreasury ? 0 : mirrorEnabled !== false ? 1 : 0
     );
   return info.lastInsertRowid;
 }
@@ -130,18 +134,25 @@ function updateRecurringRule(id, fields) {
       : fields.installmentTotal !== undefined
       ? fields.installmentTotal
       : rule.installment_total,
+    mirror_enabled: isContribution || (fields.isTreasury !== undefined ? fields.isTreasury : rule.paid_by_treasury)
+      ? 0
+      : fields.mirrorEnabled !== undefined
+      ? fields.mirrorEnabled
+        ? 1
+        : 0
+      : rule.mirror_enabled,
   };
 
   db.prepare(
     `UPDATE recurring_expenses SET
       kind = ?, title = ?, category_id = ?, entity_id = ?, treasury_category_id = ?, currency = ?, amount_cents = ?,
       paid_by = ?, paid_by_treasury = ?, participant_ids = ?, day_of_month = ?, active = ?,
-      installment_current = ?, installment_total = ?
+      installment_current = ?, installment_total = ?, mirror_enabled = ?
      WHERE id = ?`
   ).run(
     next.kind, next.title, next.category_id, next.entity_id, next.treasury_category_id, next.currency,
     next.amount_cents, next.paid_by, next.paid_by_treasury, next.participant_ids, next.day_of_month, next.active,
-    next.installment_current, next.installment_total, id
+    next.installment_current, next.installment_total, next.mirror_enabled, id
   );
   return db.prepare("SELECT * FROM recurring_expenses WHERE id = ?").get(id);
 }
@@ -170,7 +181,16 @@ function runDueRecurringRules() {
   const [year, month, day] = today.split("-").map(Number);
   const currentMonthKey = `${year}-${String(month).padStart(2, "0")}`;
 
-  const rules = db.prepare("SELECT * FROM recurring_expenses WHERE active = 1").all();
+  const rules = db
+    .prepare(
+      `SELECT r.*, c.name AS category_name, ent.name AS entity_name, p.type AS project_type
+       FROM recurring_expenses r
+       LEFT JOIN categories c ON c.id = r.category_id
+       LEFT JOIN entities ent ON ent.id = r.entity_id
+       JOIN projects p ON p.id = r.project_id
+       WHERE r.active = 1`
+    )
+    .all();
   let generated = 0;
 
   for (const rule of rules) {
@@ -218,6 +238,24 @@ function runDueRecurringRules() {
         "INSERT INTO expense_splits (expense_id, user_id, share_cents) VALUES (?, ?, ?)"
       );
       for (const s of splits) insertSplit.run(expenseId, s.userId, s.shareCents);
+
+      // Mismo mecanismo de espejo que un gasto cargado a mano (ver
+      // reconcileMirrors en services/expenses.js): un gasto de Treasury no
+      // tiene splits por persona, así que no hay nada que reflejar.
+      if (!rule.paid_by_treasury) {
+        reconcileMirrors({
+          projectType: rule.project_type,
+          projectId: rule.project_id,
+          expenseId,
+          splits,
+          title: rule.title,
+          currency: rule.currency,
+          date: runDate,
+          categoryName: rule.category_name,
+          entityName: rule.entity_name,
+          mirrorEnabled: !!rule.mirror_enabled,
+        });
+      }
 
       // Después de generar la última cuota, la regla se borra sola de
       // Respawn (ya cumplió su propósito) -- si no, sigue como cualquier

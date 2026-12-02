@@ -376,6 +376,7 @@ CREATE TABLE IF NOT EXISTS recurring_expenses (
   treasury_category_id INTEGER REFERENCES treasury_categories(id),
   installment_current INTEGER,
   installment_total INTEGER,
+  mirror_enabled INTEGER NOT NULL DEFAULT 1,
   created_by INTEGER NOT NULL REFERENCES users(id),
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -571,6 +572,18 @@ function migrateMirrorSourceIndex() {
 
 migrateMirrorColumns();
 migrateMirrorSourceIndex();
+
+// Mismo checkbox de espejo que un gasto normal, pero para la regla de
+// Respawn: se guarda en la regla y se aplica a cada gasto que esa regla
+// genere (ver runDueRecurringRules en services/recurring.js).
+function migrateRecurringMirrorEnabled() {
+  if (!tableExists("recurring_expenses")) return;
+  const row = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='recurring_expenses'").get();
+  if (row.sql.includes("mirror_enabled")) return;
+  db.exec("ALTER TABLE recurring_expenses ADD COLUMN mirror_enabled INTEGER NOT NULL DEFAULT 1");
+}
+
+migrateRecurringMirrorEnabled();
 
 function seedAdmin() {
   const existing = db.prepare("SELECT id FROM users WHERE username = ?").get("administrator");

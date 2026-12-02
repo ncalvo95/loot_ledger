@@ -3,7 +3,9 @@ const express = require("express");
 const { requireAuth } = require("../auth");
 const { validateCurrency } = require("../validators");
 const { loadProject, requireProjectAccess, canManageProject, getActiveMembers } = require("../services/projectAccess");
-const { listRecurringRules, createRecurringRule, updateRecurringRule, deleteRecurringRule } = require("../services/recurring");
+const {
+  listRecurringRules, createRecurringRule, updateRecurringRule, deleteRecurringRule, runDueRecurringRules,
+} = require("../services/recurring");
 const { resolveTreasuryCategory } = require("../services/treasury");
 
 const router = express.Router({ mergeParams: true });
@@ -37,7 +39,7 @@ function validateRuleInput(req, body) {
   const {
     title, currency, amount, paidBy, categoryId, categoryName, entityId, entityName,
     dayOfMonth, participantIds, paidByTreasury, kind, treasuryCategoryId, treasuryCategoryName,
-    installmentCurrent, installmentTotal,
+    installmentCurrent, installmentTotal, mirrorEnabled,
   } = body || {};
   const isIndividual = req.project.type === "individual";
   const isContribution = !isIndividual && kind === "contribution";
@@ -127,6 +129,7 @@ function validateRuleInput(req, body) {
     category, entity, participants, isTreasury, dayOfMonth: day,
     installmentCurrent: installments.installmentCurrent,
     installmentTotal: installments.installmentTotal,
+    mirrorEnabled: mirrorEnabled !== false,
   };
 }
 
@@ -154,7 +157,11 @@ router.post("/", requireManage, (req, res) => {
     createdBy: req.user.id,
     installmentCurrent: result.installmentCurrent,
     installmentTotal: result.installmentTotal,
+    mirrorEnabled: result.mirrorEnabled,
   });
+  // Si el día de la regla ya llegó este mes, no esperamos al barrido por
+  // hora (ver index.js): se genera el gasto al toque, en la misma request.
+  runDueRecurringRules();
   res.status(201).json({ id });
 });
 
@@ -167,6 +174,7 @@ router.patch("/:ruleId", requireManage, (req, res) => {
   // Toggle de pausa: no valida el resto de los campos, solo activa/desactiva.
   if (Object.keys(req.body || {}).length === 1 && "active" in (req.body || {})) {
     const updated = updateRecurringRule(rule.id, { active: !!req.body.active });
+    runDueRecurringRules();
     return res.json({ ok: true, rule: updated });
   }
 
@@ -188,7 +196,9 @@ router.patch("/:ruleId", requireManage, (req, res) => {
     active: req.body.active !== undefined ? !!req.body.active : !!rule.active,
     installmentCurrent: result.installmentCurrent,
     installmentTotal: result.installmentTotal,
+    mirrorEnabled: result.mirrorEnabled,
   });
+  runDueRecurringRules();
   res.json({ ok: true, rule: updated });
 });
 

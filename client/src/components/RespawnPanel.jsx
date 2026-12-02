@@ -31,6 +31,7 @@ function emptyForm(members, individual, defaultCurrency) {
     useInstallments: false,
     installmentTotal: "",
     installmentCurrent: "1",
+    mirrorEnabled: true,
   };
 }
 
@@ -98,6 +99,7 @@ export default function RespawnPanel({ projectId, members, categories, entities,
       useInstallments: !!rule.installmentTotal,
       installmentTotal: rule.installmentTotal ? String(rule.installmentTotal) : "",
       installmentCurrent: rule.installmentCurrent ? String(rule.installmentCurrent) : "1",
+      mirrorEnabled: rule.mirrorEnabled ?? true,
     });
     setShowForm(true);
   };
@@ -122,6 +124,7 @@ export default function RespawnPanel({ projectId, members, categories, entities,
         dayOfMonth: Number(form.dayOfMonth),
         participantIds: form.participantIds,
         paidByTreasury: !individual && !isContribution && form.paidByTreasury,
+        mirrorEnabled: form.mirrorEnabled,
       };
       if (isContribution) {
         if (form.newTreasuryCategory.trim()) payload.treasuryCategoryName = form.newTreasuryCategory.trim();
@@ -408,6 +411,15 @@ export default function RespawnPanel({ projectId, members, categories, entities,
 
           {!hideSplit && (
             <div>
+              <label className="flex items-center gap-2 text-sm text-slate-300 select-none cursor-pointer mb-3">
+                <input
+                  type="checkbox"
+                  checked={form.mirrorEnabled}
+                  onChange={(e) => setForm((f) => ({ ...f, mirrorEnabled: e.target.checked }))}
+                />
+                {t("ledger.mirrorToggle")}
+              </label>
+              {showHelp && <p className="text-xs text-slate-500 -mt-2 mb-3">{t("ledger.mirrorHelp")}</p>}
               <label className="label">{t("ledger.forWhom")}</label>
               <div className="flex flex-wrap gap-2">
                 {members.map((m) => {
