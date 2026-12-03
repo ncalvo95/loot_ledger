@@ -27,14 +27,13 @@ function requireManage(req, res, next) {
 // Valida y arma los campos comunes a crear/editar una regla. Reutiliza el
 // mismo criterio que un gasto normal: categoría/entidad opcionales, y o
 // bien Treasury o bien una lista de participantes (nunca las dos), salvo en
-// un proyecto individual donde ninguna de las dos aplica -- ahí el único
-// miembro activo es siempre el participante.
+// un proyecto individual sin Treasury donde ninguna de las dos aplica --
+// ahí el único miembro activo es siempre el participante.
 //
 // Si kind === "contribution" es un aporte recurrente al fondo común (ej. el
-// sueldo mensual): no aplica categoría/entidad/participantes/Treasury de
-// gasto, solo título (concepto), monto, día del mes y opcionalmente una
-// categoría de Treasury. Solo válido en proyectos compartidos (el fondo
-// común no existe en proyectos individuales).
+// sueldo mensual, en un proyecto individual o compartido): no aplica
+// categoría/entidad/participantes/Treasury de gasto, solo título (concepto),
+// monto, día del mes y opcionalmente una categoría de Treasury.
 function validateRuleInput(req, body) {
   const {
     title, currency, amount, paidBy, categoryId, categoryName, entityId, entityName,
@@ -42,8 +41,8 @@ function validateRuleInput(req, body) {
     installmentCurrent, installmentTotal, mirrorEnabled,
   } = body || {};
   const isIndividual = req.project.type === "individual";
-  const isContribution = !isIndividual && kind === "contribution";
-  const isTreasury = !isIndividual && !isContribution && !!paidByTreasury;
+  const isContribution = kind === "contribution";
+  const isTreasury = !isContribution && !!paidByTreasury;
 
   const trimmedTitle = (title || "").trim();
   if (!trimmedTitle) return { error: "El título es obligatorio." };
@@ -84,10 +83,10 @@ function validateRuleInput(req, body) {
   }
 
   let participants;
-  if (isIndividual) {
-    participants = [Number(paidBy)];
-  } else if (isTreasury) {
+  if (isTreasury) {
     participants = [];
+  } else if (isIndividual) {
+    participants = [Number(paidBy)];
   } else {
     if (!Array.isArray(participantIds) || participantIds.length === 0) {
       return { error: "Seleccioná al menos una persona en 'Para'." };

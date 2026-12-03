@@ -57,7 +57,10 @@ export default function ProjectPage() {
   const TABS = [
     { key: "ledger", label: t("project.ledger") },
     ...(isIndividual
-      ? [{ key: "respawn", label: t("project.respawn") }]
+      ? [
+          { key: "treasury", label: t("project.treasury") },
+          { key: "respawn", label: t("project.respawn") },
+        ]
       : [
           { key: "loot", label: t("project.loot") },
           { key: "treasury", label: t("project.treasury") },

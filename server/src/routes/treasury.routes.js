@@ -20,14 +20,7 @@ function toCents(amount) {
   return Math.round(n * 100);
 }
 
-function requireShared(req, res, next) {
-  if (req.project.type === "individual") {
-    return res.status(400).json({ error: "Los proyectos individuales no tienen Treasury." });
-  }
-  next();
-}
-
-router.get("/", requireShared, (req, res) => {
+router.get("/", (req, res) => {
   const { month, year } = req.query;
   res.json({
     balance: computeTreasuryBalance(req.project.id),
@@ -36,7 +29,7 @@ router.get("/", requireShared, (req, res) => {
   });
 });
 
-router.post("/contributions", requireShared, (req, res) => {
+router.post("/contributions", (req, res) => {
   const { concept, currency, amount, date, categoryId, categoryName } = req.body || {};
   const trimmedConcept = (concept || "").trim();
   if (!trimmedConcept) return res.status(400).json({ error: "El concepto es obligatorio." });
@@ -60,7 +53,7 @@ router.post("/contributions", requireShared, (req, res) => {
   res.status(201).json({ id });
 });
 
-router.delete("/contributions/:contributionId", requireShared, (req, res) => {
+router.delete("/contributions/:contributionId", (req, res) => {
   const contribution = db
     .prepare("SELECT * FROM treasury_contributions WHERE id = ? AND project_id = ?")
     .get(req.params.contributionId, req.project.id);

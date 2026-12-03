@@ -57,7 +57,6 @@ export default function RespawnPanel({ projectId, members, categories, entities,
   }, [projectId]);
 
   useEffect(() => {
-    if (individual) return;
     api
       .get(`/projects/${projectId}/treasury`)
       .then((res) => setTreasuryCategories(res.categories))
@@ -104,7 +103,7 @@ export default function RespawnPanel({ projectId, members, categories, entities,
     setShowForm(true);
   };
 
-  const isContribution = !individual && form.kind === "contribution";
+  const isContribution = form.kind === "contribution";
 
   const submit = async (e) => {
     e.preventDefault();
@@ -123,7 +122,7 @@ export default function RespawnPanel({ projectId, members, categories, entities,
         paidBy: Number(form.paidBy),
         dayOfMonth: Number(form.dayOfMonth),
         participantIds: form.participantIds,
-        paidByTreasury: !individual && !isContribution && form.paidByTreasury,
+        paidByTreasury: !isContribution && form.paidByTreasury,
         mirrorEnabled: form.mirrorEnabled,
       };
       if (isContribution) {
@@ -200,7 +199,7 @@ export default function RespawnPanel({ projectId, members, categories, entities,
             {editingId ? t("respawn.editRule") : t("respawn.newRule")}
           </h3>
 
-          {!individual && !editingId && (
+          {!editingId && (
             <div className="flex gap-2">
               <button
                 type="button"
@@ -358,7 +357,7 @@ export default function RespawnPanel({ projectId, members, categories, entities,
             </div>
           </div>
 
-          {!individual && !isContribution && (
+          {!isContribution && (
             <label className="flex items-center gap-2 text-sm text-slate-300 select-none cursor-pointer">
               <input
                 type="checkbox"

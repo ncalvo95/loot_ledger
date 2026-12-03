@@ -73,7 +73,7 @@ export default function ExpenseForm({
         paidBy: Number(paidBy),
         date,
         participantIds,
-        paidByTreasury: !individual && paidByTreasury,
+        paidByTreasury,
         mirrorEnabled,
       };
       if (newCategory.trim()) {
@@ -212,16 +212,14 @@ export default function ExpenseForm({
         </div>
       </div>
 
-      {!individual && (
-        <label className="flex items-center gap-2 text-sm text-slate-300 select-none cursor-pointer">
-          <input
-            type="checkbox"
-            checked={paidByTreasury}
-            onChange={(e) => setPaidByTreasury(e.target.checked)}
-          />
-          {t("ledger.paidByTreasury")}
-        </label>
-      )}
+      <label className="flex items-center gap-2 text-sm text-slate-300 select-none cursor-pointer">
+        <input
+          type="checkbox"
+          checked={paidByTreasury}
+          onChange={(e) => setPaidByTreasury(e.target.checked)}
+        />
+        {t("ledger.paidByTreasury")}
+      </label>
 
       {!hideSplit && (
         <div>

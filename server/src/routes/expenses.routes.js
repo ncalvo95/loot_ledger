@@ -39,7 +39,7 @@ function validateExpenseInput(req, body) {
     title, currency, amount, paidBy, date, categoryId, categoryName, entityId, entityName,
     participantIds, paidByTreasury, mirrorEnabled,
   } = body || {};
-  const isTreasury = !!paidByTreasury && req.project.type !== "individual";
+  const isTreasury = !!paidByTreasury;
 
   const trimmedTitle = (title || "").trim();
   if (!trimmedTitle) return { error: "El título del gasto es obligatorio." };
