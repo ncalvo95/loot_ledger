@@ -2,11 +2,13 @@ const db = require("../db");
 
 function listExpenses(projectId, { month, year } = {}) {
   let sql = `SELECT e.*, u.username AS paid_by_username, c.name AS category_name, ent.name AS entity_name,
+                    pe.name AS payment_entity_name,
                     src.project_id AS mirror_source_project_id, srcp.name AS mirror_source_project_name, srcp.emoji AS mirror_source_project_emoji
              FROM expenses e
              JOIN users u ON u.id = e.paid_by
              LEFT JOIN categories c ON c.id = e.category_id
              LEFT JOIN entities ent ON ent.id = e.entity_id
+             LEFT JOIN payment_entities pe ON pe.id = e.payment_entity_id
              LEFT JOIN expenses src ON src.id = e.mirror_source_expense_id
              LEFT JOIN projects srcp ON srcp.id = src.project_id
              WHERE e.project_id = ?`;
@@ -54,6 +56,11 @@ function listExpenses(projectId, { month, year } = {}) {
     categoryName: row.category_name,
     entityId: row.entity_id,
     entityName: row.entity_name,
+    paymentMethod: row.payment_method,
+    paymentEntityId: row.payment_entity_id,
+    paymentEntityName: row.payment_entity_name,
+    secondaryCurrency: row.secondary_currency,
+    secondaryAmount: row.secondary_amount_cents != null ? row.secondary_amount_cents / 100 : null,
     date: row.expense_date,
     createdBy: row.created_by,
     createdAt: row.created_at,
@@ -120,6 +127,19 @@ function resolveEntityByName(projectId, name) {
     entity = db.prepare("SELECT * FROM entities WHERE id = ?").get(info.lastInsertRowid);
   }
   return entity;
+}
+
+function resolvePaymentEntityByName(projectId, name) {
+  const trimmed = (name || "").trim();
+  if (!trimmed) return null;
+  let paymentEntity = db
+    .prepare("SELECT * FROM payment_entities WHERE project_id = ? AND name = ?")
+    .get(projectId, trimmed);
+  if (!paymentEntity) {
+    const info = db.prepare("INSERT INTO payment_entities (project_id, name) VALUES (?, ?)").run(projectId, trimmed);
+    paymentEntity = db.prepare("SELECT * FROM payment_entities WHERE id = ?").get(info.lastInsertRowid);
+  }
+  return paymentEntity;
 }
 
 // Un gasto compartido puede estar "vinculado" (checkbox mirrorEnabled) a los
@@ -240,6 +260,7 @@ module.exports = {
   createReimbursementExpense,
   resolveCategoryByName,
   resolveEntityByName,
+  resolvePaymentEntityByName,
   reconcileMirrors,
   backfillMirrorsForNewLink,
   detachMirrorsForProject,

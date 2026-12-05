@@ -7,6 +7,7 @@ import { useConfirm } from "../context/ConfirmContext.jsx";
 import { useToast } from "../context/ToastContext.jsx";
 
 const CURRENCY_SYMBOL = { EUR: "€", USD: "$", ARS: "AR$" };
+const PAYMENT_METHOD_ICON = { cash: "💵", card: "💳", transfer: "🔄", other: "🏷️" };
 
 export default function ExpenseDetailModal({ expense, projectId, canEdit, onClose, onEdit, onChanged }) {
   const { t, tError } = useLanguage();
@@ -64,6 +65,12 @@ export default function ExpenseDetailModal({ expense, projectId, canEdit, onClos
               🧾 {expense.installmentCurrent}/{expense.installmentTotal}
             </span>
           )}
+          {expense.paymentMethod && (
+            <span className="badge border-ink-600 text-slate-400">
+              {PAYMENT_METHOD_ICON[expense.paymentMethod]} {t(`ledger.paymentMethod_${expense.paymentMethod}`)}
+              {expense.paymentEntityName ? ` · ${expense.paymentEntityName}` : ""}
+            </span>
+          )}
         </div>
 
         <div className="space-y-1.5 text-sm text-slate-400">
@@ -82,9 +89,16 @@ export default function ExpenseDetailModal({ expense, projectId, canEdit, onClos
           )}
         </div>
 
-        <p className="font-mono text-2xl text-neon-green">
-          {CURRENCY_SYMBOL[expense.currency] || expense.currency} {expense.amount.toFixed(2)}
-        </p>
+        <div>
+          <p className="font-mono text-2xl text-neon-green">
+            {CURRENCY_SYMBOL[expense.currency] || expense.currency} {expense.amount.toFixed(2)}
+          </p>
+          {expense.secondaryCurrency != null && expense.secondaryAmount != null && (
+            <p className="font-mono text-sm text-slate-500">
+              ≈ {CURRENCY_SYMBOL[expense.secondaryCurrency] || expense.secondaryCurrency} {expense.secondaryAmount.toFixed(2)}
+            </p>
+          )}
+        </div>
 
         {canEdit && !expense.isMirror && (
           <div className="flex gap-3 pt-2">

@@ -317,6 +317,18 @@ CREATE TABLE IF NOT EXISTS entities (
   UNIQUE(project_id, name)
 );
 
+-- Con qué banco/tarjeta se pagó (ej. "BBVA", "Galicia", "Revolut"), solo
+-- relevante cuando expenses.payment_method es 'card' o 'transfer' -- tabla
+-- separada de "entities" (que ya es un tag libre de otro uso, ej. comercio)
+-- para no pisar ese significado existente.
+CREATE TABLE IF NOT EXISTS payment_entities (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE(project_id, name)
+);
+
 CREATE TABLE IF NOT EXISTS expenses (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -334,6 +346,10 @@ CREATE TABLE IF NOT EXISTS expenses (
   installment_total INTEGER,
   mirror_enabled INTEGER NOT NULL DEFAULT 1,
   mirror_source_expense_id INTEGER REFERENCES expenses(id) ON DELETE CASCADE,
+  payment_method TEXT,
+  payment_entity_id INTEGER REFERENCES payment_entities(id),
+  secondary_currency TEXT,
+  secondary_amount_cents INTEGER,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -584,6 +600,23 @@ function migrateRecurringMirrorEnabled() {
 }
 
 migrateRecurringMirrorEnabled();
+
+// Método de pago (efectivo/tarjeta/transferencia/otro) + con qué entidad
+// (banco/tarjeta, solo si es tarjeta o transferencia) + un monto "espejo" en
+// otra moneda (ej. pagaste en ARS con una tarjeta española y también querés
+// ver cuánto fue en EUR) -- ninguno de los cuatro participa del reparto ni
+// del balance, son solo datos informativos sobre el gasto.
+function migratePaymentDetails() {
+  if (!tableExists("expenses")) return;
+  const row = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='expenses'").get();
+  if (row.sql.includes("payment_method")) return;
+  db.exec("ALTER TABLE expenses ADD COLUMN payment_method TEXT");
+  db.exec("ALTER TABLE expenses ADD COLUMN payment_entity_id INTEGER REFERENCES payment_entities(id)");
+  db.exec("ALTER TABLE expenses ADD COLUMN secondary_currency TEXT");
+  db.exec("ALTER TABLE expenses ADD COLUMN secondary_amount_cents INTEGER");
+}
+
+migratePaymentDetails();
 
 function seedAdmin() {
   const existing = db.prepare("SELECT id FROM users WHERE username = ?").get("administrator");

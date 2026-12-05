@@ -10,6 +10,8 @@ const CURRENCIES = [
   { code: "ARS", label: "ARS - Peso Argentino" },
 ];
 
+const PAYMENT_METHODS = ["cash", "card", "transfer", "other"];
+
 function today() {
   return new Date().toISOString().slice(0, 10);
 }
@@ -19,6 +21,7 @@ export default function ExpenseForm({
   members,
   categories,
   entities,
+  paymentEntities,
   editingExpense,
   individual,
   onCreated,
@@ -41,8 +44,21 @@ export default function ExpenseForm({
   );
   const [paidByTreasury, setPaidByTreasury] = useState(!!editingExpense?.isTreasury);
   const [mirrorEnabled, setMirrorEnabled] = useState(editingExpense?.mirrorEnabled ?? true);
+  const [paymentMethod, setPaymentMethod] = useState(editingExpense?.paymentMethod || "");
+  const [paymentEntityId, setPaymentEntityId] = useState(editingExpense?.paymentEntityId || "");
+  const [newPaymentEntity, setNewPaymentEntity] = useState("");
+  const [secondaryEnabled, setSecondaryEnabled] = useState(editingExpense?.secondaryCurrency != null);
+  const [secondaryCurrency, setSecondaryCurrency] = useState(editingExpense?.secondaryCurrency || "");
+  const [secondaryAmount, setSecondaryAmount] = useState(
+    editingExpense?.secondaryAmount != null ? String(editingExpense.secondaryAmount) : ""
+  );
   const [busy, setBusy] = useState(false);
   const hideSplit = individual || paidByTreasury;
+  const usesPaymentEntity = paymentMethod === "card" || paymentMethod === "transfer";
+  const exchangeRate =
+    secondaryEnabled && Number(amount) > 0 && Number(secondaryAmount) > 0
+      ? Number(secondaryAmount) / Number(amount)
+      : null;
 
   const toggleParticipant = (id) => {
     setParticipantIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -56,6 +72,12 @@ export default function ExpenseForm({
     setNewEntity("");
     setParticipantIds(members.map((m) => m.id));
     setDate(today());
+    setPaymentMethod("");
+    setPaymentEntityId("");
+    setNewPaymentEntity("");
+    setSecondaryEnabled(false);
+    setSecondaryCurrency("");
+    setSecondaryAmount("");
   };
 
   const submit = async (e) => {
@@ -85,6 +107,15 @@ export default function ExpenseForm({
         payload.entityName = newEntity.trim();
       } else if (entityId) {
         payload.entityId = Number(entityId);
+      }
+      if (paymentMethod) payload.paymentMethod = paymentMethod;
+      if (usesPaymentEntity) {
+        if (newPaymentEntity.trim()) payload.paymentEntityName = newPaymentEntity.trim();
+        else if (paymentEntityId) payload.paymentEntityId = Number(paymentEntityId);
+      }
+      if (secondaryEnabled && secondaryCurrency && secondaryAmount) {
+        payload.secondaryCurrency = secondaryCurrency;
+        payload.secondaryAmount = secondaryAmount;
       }
       if (editingExpense) {
         await api.put(`/projects/${projectId}/expenses/${editingExpense.id}`, payload);
@@ -210,6 +241,56 @@ export default function ExpenseForm({
           <label className="label">{t("ledger.date")}</label>
           <input type="date" className="field" value={date} onChange={(e) => setDate(e.target.value)} required />
         </div>
+
+        <div>
+          <label className="label">{t("ledger.paymentMethod")}</label>
+          <select
+            className="field"
+            value={paymentMethod}
+            onChange={(e) => {
+              setPaymentMethod(e.target.value);
+              if (e.target.value !== "card" && e.target.value !== "transfer") {
+                setPaymentEntityId("");
+                setNewPaymentEntity("");
+              }
+            }}
+          >
+            <option value="">{t("ledger.paymentMethodNone")}</option>
+            {PAYMENT_METHODS.map((m) => (
+              <option key={m} value={m}>
+                {t(`ledger.paymentMethod_${m}`)}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {usesPaymentEntity && (
+          <div>
+            <label className="label">{t("ledger.paymentEntity")}</label>
+            <select
+              className="field"
+              value={newPaymentEntity ? "" : paymentEntityId}
+              onChange={(e) => {
+                setPaymentEntityId(e.target.value);
+                setNewPaymentEntity("");
+              }}
+              disabled={!!newPaymentEntity}
+            >
+              <option value="">{t("ledger.noPaymentEntity")}</option>
+              {paymentEntities.map((pe) => (
+                <option key={pe.id} value={pe.id}>
+                  {pe.name}
+                </option>
+              ))}
+            </select>
+            <input
+              className="field mt-2"
+              placeholder={t("ledger.newPaymentEntityPlaceholder")}
+              value={newPaymentEntity}
+              onChange={(e) => setNewPaymentEntity(e.target.value)}
+            />
+          </div>
+        )}
       </div>
 
       <label className="flex items-center gap-2 text-sm text-slate-300 select-none cursor-pointer">
@@ -220,6 +301,56 @@ export default function ExpenseForm({
         />
         {t("ledger.paidByTreasury")}
       </label>
+
+      <div>
+        <label className="flex items-center gap-2 text-sm text-slate-300 select-none cursor-pointer">
+          <input
+            type="checkbox"
+            checked={secondaryEnabled}
+            onChange={(e) => {
+              setSecondaryEnabled(e.target.checked);
+              if (!e.target.checked) {
+                setSecondaryCurrency("");
+                setSecondaryAmount("");
+              }
+            }}
+          />
+          {t("ledger.secondaryCurrencyToggle")}
+        </label>
+        {showHelp && secondaryEnabled && <p className="text-xs text-slate-500 mt-1">{t("ledger.secondaryCurrencyHelp")}</p>}
+        {secondaryEnabled && (
+          <div className="grid sm:grid-cols-2 gap-4 mt-2 max-w-md">
+            <div>
+              <label className="label !mb-1">{t("ledger.secondaryCurrency")}</label>
+              <select className="field" value={secondaryCurrency} onChange={(e) => setSecondaryCurrency(e.target.value)}>
+                <option value="">{t("ledger.secondaryCurrencyPick")}</option>
+                {CURRENCIES.filter((c) => c.code !== currency).map((c) => (
+                  <option key={c.code} value={c.code}>
+                    {c.code}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="label !mb-1">{t("ledger.secondaryAmount")}</label>
+              <input
+                type="number"
+                step="0.01"
+                min="0.01"
+                className="field"
+                value={secondaryAmount}
+                onChange={(e) => setSecondaryAmount(e.target.value)}
+                placeholder="0.00"
+              />
+            </div>
+            {exchangeRate && (
+              <p className="text-xs text-slate-500 sm:col-span-2">
+                {t("ledger.exchangeRateLabel")}: 1 {currency} ≈ {exchangeRate.toFixed(4)} {secondaryCurrency}
+              </p>
+            )}
+          </div>
+        )}
+      </div>
 
       {!hideSplit && (
         <div>

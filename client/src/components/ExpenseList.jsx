@@ -4,6 +4,26 @@ import ExpenseDetailModal from "./ExpenseDetailModal.jsx";
 
 const CURRENCY_SYMBOL = { EUR: "€", USD: "$", ARS: "AR$" };
 const MAX_NAMES_SHOWN = 2;
+const PAYMENT_METHOD_ICON = { cash: "💵", card: "💳", transfer: "🔄", other: "🏷️" };
+
+function PaymentMethodBadge({ e, t }) {
+  if (!e.paymentMethod) return null;
+  return (
+    <span className="badge border-ink-600 text-slate-400">
+      {PAYMENT_METHOD_ICON[e.paymentMethod]} {t(`ledger.paymentMethod_${e.paymentMethod}`)}
+      {e.paymentEntityName ? ` · ${e.paymentEntityName}` : ""}
+    </span>
+  );
+}
+
+function SecondaryAmount({ e }) {
+  if (e.secondaryCurrency == null || e.secondaryAmount == null) return null;
+  return (
+    <div className="text-[10px] text-slate-500">
+      ≈ {CURRENCY_SYMBOL[e.secondaryCurrency] || e.secondaryCurrency} {e.secondaryAmount.toFixed(2)}
+    </div>
+  );
+}
 
 function ParticipantsSummary({ e, t }) {
   if (e.isTreasury) return <span className="text-slate-600 text-xs">—</span>;
@@ -145,6 +165,7 @@ export default function ExpenseList({ projectId, expenses, canManage, currentUse
                           🧾 {e.installmentCurrent}/{e.installmentTotal}
                         </span>
                       )}
+                      <PaymentMethodBadge e={e} t={t} />
                     </div>
                   </td>
                   <td className="px-3 py-2">
@@ -163,6 +184,7 @@ export default function ExpenseList({ projectId, expenses, canManage, currentUse
                   </td>
                   <td className="px-3 py-2 text-right font-mono text-neon-green whitespace-nowrap">
                     {CURRENCY_SYMBOL[e.currency] || e.currency} {e.amount.toFixed(2)}
+                    <SecondaryAmount e={e} />
                   </td>
                 </tr>
               );
@@ -185,8 +207,9 @@ export default function ExpenseList({ projectId, expenses, canManage, currentUse
             >
               <div className="flex items-center justify-between gap-3">
                 <span className="font-semibold text-slate-100">{e.title}</span>
-                <span className="font-mono text-neon-green shrink-0">
+                <span className="font-mono text-neon-green shrink-0 text-right">
                   {CURRENCY_SYMBOL[e.currency] || e.currency} {e.amount.toFixed(2)}
+                  <SecondaryAmount e={e} />
                 </span>
               </div>
               <p className="text-[10px] text-slate-500">{e.date}</p>
@@ -209,6 +232,7 @@ export default function ExpenseList({ projectId, expenses, canManage, currentUse
                     🧾 {e.installmentCurrent}/{e.installmentTotal}
                   </span>
                 )}
+                <PaymentMethodBadge e={e} t={t} />
               </div>
               <p className="text-xs text-slate-500">
                 {t("ledger.paidByShort")} <span className="text-slate-300">{e.paidByUsername}</span>

@@ -1,6 +1,7 @@
 const USERNAME_REGEX = /^[A-Za-z0-9._-]{4,10}$/;
 const PASSWORD_REGEX = /^[A-Za-z0-9._-]{6,16}$/;
 const CURRENCIES = ["EUR", "USD", "ARS"];
+const PAYMENT_METHODS = ["cash", "card", "transfer", "other"];
 
 function validateUsername(username) {
   if (typeof username !== "string") return "El usuario es obligatorio.";
@@ -22,11 +23,17 @@ function validateCurrency(currency) {
   return CURRENCIES.includes(currency);
 }
 
+function validatePaymentMethod(method) {
+  return PAYMENT_METHODS.includes(method);
+}
+
 module.exports = {
   USERNAME_REGEX,
   PASSWORD_REGEX,
   CURRENCIES,
+  PAYMENT_METHODS,
   validateUsername,
   validatePassword,
   validateCurrency,
+  validatePaymentMethod,
 };

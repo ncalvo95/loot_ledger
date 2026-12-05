@@ -304,6 +304,7 @@ export default function ProjectPage() {
                   members={memberOptions}
                   categories={detail.categories}
                   entities={detail.entities}
+                  paymentEntities={detail.paymentEntities}
                   editingExpense={editingExpense}
                   individual={isIndividual}
                   onCreated={async () => {
