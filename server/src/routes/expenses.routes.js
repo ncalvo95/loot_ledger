@@ -36,6 +36,23 @@ function splitCents(totalCents, participantIds) {
   }));
 }
 
+function lastDayOfMonth(year, month) {
+  // month: 1-12. Día 0 del mes siguiente = último día de este mes.
+  return new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+// Para generar las cuotas siguientes de un gasto en N cuotas: mismo día del
+// mes, "monthsToAdd" meses después, recortando al último día del mes
+// destino si ese día no existe ahí (ej. 31 en febrero).
+function addMonthsClamped(dateStr, monthsToAdd) {
+  const [year, month, day] = dateStr.split("-").map(Number);
+  const totalMonths = month - 1 + monthsToAdd;
+  const newYear = year + Math.floor(totalMonths / 12);
+  const newMonth = (((totalMonths % 12) + 12) % 12) + 1;
+  const newDay = Math.min(day, lastDayOfMonth(newYear, newMonth));
+  return `${newYear}-${String(newMonth).padStart(2, "0")}-${String(newDay).padStart(2, "0")}`;
+}
+
 function canEditExpense(req, expense) {
   return req.user.role === "admin" || canManageProject(req.project, req) || expense.created_by === req.user.id;
 }
@@ -45,6 +62,7 @@ function validateExpenseInput(req, body) {
     title, currency, amount, paidBy, date, categoryId, categoryName, entityId, entityName,
     participantIds, paidByTreasury, mirrorEnabled,
     paymentMethod, paymentEntityId, paymentEntityName, secondaryCurrency, secondaryAmount,
+    installmentCurrent, installmentTotal,
   } = body || {};
   const isTreasury = !!paidByTreasury;
 
@@ -133,6 +151,22 @@ function validateExpenseInput(req, body) {
     secondaryAmountCents = secondaryCents;
   }
 
+  // Cuotas: en vez de un solo gasto, se crea una serie de gastos idénticos
+  // (mismo importe cada uno -- "amount" es el importe POR cuota, igual que
+  // en una regla de Respawn, no el total de la compra), uno por mes, desde
+  // installmentCurrent hasta installmentTotal. Solo tiene sentido al crear
+  // un gasto nuevo, no al editar uno ya existente.
+  let installments = { installmentCurrent: null, installmentTotal: null };
+  if (installmentTotal !== undefined && installmentTotal !== null && installmentTotal !== "") {
+    const total = Number(installmentTotal);
+    const current = Number(installmentCurrent || 1);
+    if (!Number.isInteger(total) || total < 2) return { error: "El total de cuotas debe ser un número entero mayor a 1." };
+    if (!Number.isInteger(current) || current < 1 || current > total) {
+      return { error: "La cuota actual debe ser un número entre 1 y el total de cuotas." };
+    }
+    installments = { installmentCurrent: current, installmentTotal: total };
+  }
+
   return {
     trimmedTitle,
     currency,
@@ -148,6 +182,8 @@ function validateExpenseInput(req, body) {
     paymentEntity,
     secondaryCurrency: secondaryCurrencyValue,
     secondaryAmountCents,
+    installmentCurrent: installments.installmentCurrent,
+    installmentTotal: installments.installmentTotal,
   };
 }
 
@@ -163,43 +199,55 @@ router.post("/", (req, res) => {
   const {
     trimmedTitle, currency, amountCents, paidBy, date, category, entity, participants, isTreasury, mirrorEnabled,
     paymentMethod, paymentEntity, secondaryCurrency, secondaryAmountCents,
+    installmentCurrent, installmentTotal,
   } = result;
 
   const splits = splitCents(amountCents, participants);
+  const insertSplit = db.prepare(
+    "INSERT INTO expense_splits (expense_id, user_id, share_cents) VALUES (?, ?, ?)"
+  );
 
-  const createExpense = db.transaction(() => {
-    const info = db
-      .prepare(
-        `INSERT INTO expenses (project_id, category_id, entity_id, title, currency, amount_cents, paid_by, expense_date, created_by, paid_by_treasury, mirror_enabled, payment_method, payment_entity_id, secondary_currency, secondary_amount_cents)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      )
-      .run(
-        req.project.id, category ? category.id : null, entity ? entity.id : null, trimmedTitle, currency, amountCents,
-        paidBy, date, req.user.id, isTreasury ? 1 : 0, mirrorEnabled ? 1 : 0,
-        paymentMethod, paymentEntity ? paymentEntity.id : null, secondaryCurrency, secondaryAmountCents
-      );
-    const expenseId = info.lastInsertRowid;
-    const insertSplit = db.prepare(
-      "INSERT INTO expense_splits (expense_id, user_id, share_cents) VALUES (?, ?, ?)"
-    );
-    for (const s of splits) insertSplit.run(expenseId, s.userId, s.shareCents);
-    reconcileMirrors({
-      projectType: req.project.type,
-      projectId: req.project.id,
-      expenseId,
-      splits,
-      title: trimmedTitle,
-      currency,
-      date,
-      categoryName: category ? category.name : null,
-      entityName: entity ? entity.name : null,
-      mirrorEnabled,
+  // Una sola cuota (lo de siempre) es el caso installmentTotal=null: el
+  // mismo bucle de abajo corre una sola vez, con su propia fecha.
+  const cuotaDates = installmentTotal
+    ? Array.from({ length: installmentTotal - installmentCurrent + 1 }, (_, i) => addMonthsClamped(date, i))
+    : [date];
+
+  const createExpenses = db.transaction(() => {
+    const ids = [];
+    cuotaDates.forEach((cuotaDate, i) => {
+      const info = db
+        .prepare(
+          `INSERT INTO expenses (project_id, category_id, entity_id, title, currency, amount_cents, paid_by, expense_date, created_by, paid_by_treasury, mirror_enabled, payment_method, payment_entity_id, secondary_currency, secondary_amount_cents, installment_current, installment_total)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          req.project.id, category ? category.id : null, entity ? entity.id : null, trimmedTitle, currency, amountCents,
+          paidBy, cuotaDate, req.user.id, isTreasury ? 1 : 0, mirrorEnabled ? 1 : 0,
+          paymentMethod, paymentEntity ? paymentEntity.id : null, secondaryCurrency, secondaryAmountCents,
+          installmentTotal ? installmentCurrent + i : null, installmentTotal || null
+        );
+      const expenseId = info.lastInsertRowid;
+      for (const s of splits) insertSplit.run(expenseId, s.userId, s.shareCents);
+      reconcileMirrors({
+        projectType: req.project.type,
+        projectId: req.project.id,
+        expenseId,
+        splits,
+        title: trimmedTitle,
+        currency,
+        date: cuotaDate,
+        categoryName: category ? category.name : null,
+        entityName: entity ? entity.name : null,
+        mirrorEnabled,
+      });
+      ids.push(expenseId);
     });
-    return expenseId;
+    return ids;
   });
 
-  const expenseId = createExpense();
-  res.status(201).json({ id: expenseId });
+  const ids = createExpenses();
+  res.status(201).json({ id: ids[0], ids });
 });
 
 router.put("/:expenseId", (req, res) => {

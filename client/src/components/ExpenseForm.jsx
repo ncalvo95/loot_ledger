@@ -52,6 +52,9 @@ export default function ExpenseForm({
   const [secondaryAmount, setSecondaryAmount] = useState(
     editingExpense?.secondaryAmount != null ? String(editingExpense.secondaryAmount) : ""
   );
+  const [useInstallments, setUseInstallments] = useState(false);
+  const [installmentTotal, setInstallmentTotal] = useState("");
+  const [installmentCurrent, setInstallmentCurrent] = useState("1");
   const [busy, setBusy] = useState(false);
   const hideSplit = individual || paidByTreasury;
   const usesPaymentEntity = paymentMethod === "card" || paymentMethod === "transfer";
@@ -78,6 +81,9 @@ export default function ExpenseForm({
     setSecondaryEnabled(false);
     setSecondaryCurrency("");
     setSecondaryAmount("");
+    setUseInstallments(false);
+    setInstallmentTotal("");
+    setInstallmentCurrent("1");
   };
 
   const submit = async (e) => {
@@ -116,6 +122,10 @@ export default function ExpenseForm({
       if (secondaryEnabled && secondaryCurrency && secondaryAmount) {
         payload.secondaryCurrency = secondaryCurrency;
         payload.secondaryAmount = secondaryAmount;
+      }
+      if (!editingExpense && useInstallments) {
+        payload.installmentTotal = installmentTotal;
+        payload.installmentCurrent = installmentCurrent;
       }
       if (editingExpense) {
         await api.put(`/projects/${projectId}/expenses/${editingExpense.id}`, payload);
@@ -351,6 +361,49 @@ export default function ExpenseForm({
           </div>
         )}
       </div>
+
+      {!editingExpense && (
+        <div className="space-y-2">
+          <label className="flex items-center gap-2 text-sm text-slate-300 select-none cursor-pointer">
+            <input
+              type="checkbox"
+              checked={useInstallments}
+              onChange={(e) => setUseInstallments(e.target.checked)}
+            />
+            {t("respawn.installments")}
+          </label>
+          {useInstallments && (
+            <>
+              <p className="text-xs text-slate-500">{t("ledger.installmentAmountHint")}</p>
+              <div className="grid grid-cols-2 gap-3 max-w-xs">
+              <div>
+                <label className="label !mb-1">{t("respawn.installmentTotal")}</label>
+                <input
+                  type="number"
+                  min="2"
+                  className="field"
+                  value={installmentTotal}
+                  onChange={(e) => setInstallmentTotal(e.target.value)}
+                  required
+                />
+              </div>
+              <div>
+                <label className="label !mb-1">{t("respawn.installmentCurrent")}</label>
+                <input
+                  type="number"
+                  min="1"
+                  max={installmentTotal || undefined}
+                  className="field"
+                  value={installmentCurrent}
+                  onChange={(e) => setInstallmentCurrent(e.target.value)}
+                  required
+                />
+              </div>
+              </div>
+            </>
+          )}
+        </div>
+      )}
 
       {!hideSplit && (
         <div>
